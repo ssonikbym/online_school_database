@@ -1,4 +1,5 @@
--- 1. СОЗДАНИЕ БАЗЫ ДАННЫХ ------------------------------------------------
+-- Часть 1. Создание структуры БД
+-- 1. СОЗДАНИЕ БАЗЫ ДАННЫХ
 DROP DATABASE IF EXISTS online_school;
 CREATE DATABASE online_school
 CHARACTER SET utf8mb4
@@ -6,8 +7,7 @@ COLLATE utf8mb4_unicode_ci;
  
 USE online_school;
  
--- 2. СОЗДАНИЕ ТАБЛИЦ И СВЯЗЕЙ --------------------------------------------
--- Сначала родительские таблицы, затем дочерние
+-- 2. СОЗДАНИЕ ТАБЛИЦ И СВЯЗЕЙ
  
 CREATE TABLE subjects (
 subject_code CHAR(2) NOT NULL,
@@ -75,7 +75,7 @@ ON UPDATE CASCADE ON DELETE CASCADE,
 CONSTRAINT chk_lessons_score CHECK (hw_score BETWEEN 0 AND 100)
 ) ENGINE = InnoDB;
  
--- 3. ИЗМЕНЕНИЕ СТРУКТУРЫ ТАБЛИЦ (ALTER TABLE) -----------------------------
+-- 3. ИЗМЕНЕНИЕ СТРУКТУРЫ ТАБЛИЦ (ALTER TABLE) 
 -- 3.1 Добавляем поле e-mail родителя (необязательное)
 ALTER TABLE students ADD COLUMN parent_email VARCHAR(100) NULL AFTER parent_phone;
  
@@ -88,7 +88,7 @@ ALTER TABLE courses ADD CONSTRAINT uq_courses_name UNIQUE (course_name);
 -- 3.4 Добавляем индекс для быстрого поиска занятий по дате
 ALTER TABLE lessons ADD INDEX idx_lessons_date (lesson_date);
  
--- 4. ВСТАВКА ЗАПИСЕЙ (INSERT INTO) ----------------------------------------
+-- 4. ВСТАВКА ЗАПИСЕЙ (INSERT INTO) 
 INSERT INTO subjects (subject_code, subject_name) VALUES
 ('01', 'Математика'),
 ('02', 'Русский язык'),
@@ -130,7 +130,7 @@ INSERT INTO lessons (student_id, course_id, lesson_date, topic, attended, hw_sco
 (4, 2, '2026-10-08', 'Квадратные уравнения', 1, 60, 0),
 (3, 3, '2026-10-05', 'Задание 27: сочинение', 1, 70, 0);
  
--- 5. ОБНОВЛЕНИЕ ЗАПИСЕЙ (UPDATE) ------------------------------------------
+-- 5. ОБНОВЛЕНИЕ ЗАПИСЕЙ (UPDATE) 
 -- 5.1 Поступила оплата от Смирнова Кирилла за занятие 08.10.2026
 UPDATE lessons
 SET paid = 1
@@ -146,7 +146,7 @@ UPDATE courses
 SET price = 1800.00
 WHERE course_name = 'ОГЭ. Английский язык';
  
--- 6. УДАЛЕНИЕ ЗАПИСЕЙ (DELETE FROM) ---------------------------------------
+-- 6. УДАЛЕНИЕ ЗАПИСЕЙ (DELETE FROM) 
 -- 6.1 Добавляем тестового ученика и удаляем его (заявка отменена)
 INSERT INTO students (student_id, student_name, grade, parent_phone)
 VALUES (6, 'Тестовый Ученик', 5, '+7 (900) 000-00-00');
@@ -161,7 +161,7 @@ VALUES (1, 2, '2026-10-10', 'Ошибочная запись', 1, NULL, 0);
 DELETE FROM lessons
 WHERE student_id = 1 AND course_id = 2 AND lesson_date = '2026-10-10';
  
--- 7. СОЗДАНИЕ ПОЛЬЗОВАТЕЛЕЙ И НАДЕЛЕНИЕ ПРАВАМИ ----------------------------
+-- 7. СОЗДАНИЕ ПОЛЬЗОВАТЕЛЕЙ И НАДЕЛЕНИЕ ПРАВАМИ 
 -- Роли согласно анализу требований (лабораторная работа № 1)
 DROP USER IF EXISTS 'school_manager'@'localhost';
 DROP USER IF EXISTS 'school_teacher'@'localhost';
@@ -205,7 +205,7 @@ SHOW GRANTS FOR 'school_teacher'@'localhost';
 SHOW GRANTS FOR 'school_director'@'localhost';
 SHOW GRANTS FOR 'school_admin'@'localhost';
  
--- 8. ВЫГРУЗКА МЕТАДАННЫХ ТАБЛИЦ (DESCRIBE) --------------------------------
+-- 8. ВЫГРУЗКА МЕТАДАННЫХ ТАБЛИЦ (DESCRIBE) 
 DESCRIBE subjects;
 DESCRIBE courses;
 DESCRIBE students;
@@ -213,8 +213,10 @@ DESCRIBE teachers;
 DESCRIBE enrollments;
 DESCRIBE lessons;
 
+
+
+-- Часть 2. Запросы
 -- 1. НЕЯВНОЕ СОЕДИНЕНИЕ ТАБЛИЦ С ФИЛЬТРОМ (WHERE) И СОРТИРОВКОЙ (ORDER BY)
--- ---------------------------------------------------------------------
  
 -- 1.1 Журнал занятий за октябрь 2026: ученик, курс, тема (по дате и ФИО)
 SELECT l.lesson_date AS 'Дата',
@@ -240,9 +242,7 @@ AND e.course_id = c.course_id
 AND l.paid = 0
 ORDER BY 4 DESC, s.student_name;
   
--- ---------------------------------------------------------------------
--- 2. ЯВНОЕ СОЕДИНЕНИЕ ТАБЛИЦ (JOIN)
--- ---------------------------------------------------------------------
+-- 2. ЯВНОЕ СОЕДИНЕНИЕ ТАБЛИЦ (JOIN) 
  
 -- 2.1 INNER JOIN: кто на каком курсе учится и у какого преподавателя
 SELECT s.student_name AS 'Ученик',
@@ -271,8 +271,7 @@ LEFT JOIN enrollments e ON c.course_id = e.course_id
 GROUP BY c.course_id, c.course_name
 ORDER BY 2 DESC;
   
--- 3. АГРЕГИРУЮЩИЕ ОПЕРАЦИИ (SUM, AVG, COUNT, MAX, MIN)
--- ---------------------------------------------------------------------
+-- 3. АГРЕГИРУЮЩИЕ ОПЕРАЦИИ (SUM, AVG, COUNT, MAX, MIN) 
  
 -- 3.1 Общая статистика журнала
 SELECT COUNT(*) AS 'Всего записей',
@@ -295,9 +294,7 @@ JOIN enrollments e ON l.student_id = e.student_id AND l.course_id = e.course_id
 JOIN courses c ON e.course_id = c.course_id
 WHERE l.paid = 0;
   
--- ---------------------------------------------------------------------
--- 4. ГРУППИРОВКА (GROUP BY) И ФИЛЬТРАЦИЯ ГРУПП (HAVING)
--- ---------------------------------------------------------------------
+-- 4. ГРУППИРОВКА (GROUP BY) И ФИЛЬТРАЦИЯ ГРУПП (HAVING) 
  
 -- 4.1 Задолженность по ученикам — только должники с долгом больше 1000 руб.
 SELECT s.student_name AS 'Ученик',
@@ -344,3 +341,273 @@ JOIN courses c ON l.course_id = c.course_id
 GROUP BY c.course_id, c.course_name
 HAVING AVG(l.hw_score) > 70
 ORDER BY 3 DESC;
+
+-- 5.1. Ученики, у которых есть хотя бы одно неоплаченное занятие (IN + подзапрос)
+SELECT student_id, student_name, grade
+FROM students
+WHERE student_id IN (
+    SELECT student_id
+    FROM lessons
+    WHERE paid = 0
+);
+
+-- 5.2. Занятия, стоимость которых (с учётом скидки) больше всех занятий ученика №1 (ALL)
+SELECT l.student_id, l.course_id, l.lesson_date
+FROM lessons l
+JOIN enrollments e ON l.student_id = e.student_id AND l.course_id = e.course_id
+JOIN courses c ON e.course_id = c.course_id
+WHERE c.price * (1 - e.discount / 100) > ALL (
+    SELECT c2.price * (1 - e2.discount / 100)
+    FROM lessons l2
+    JOIN enrollments e2 ON l2.student_id = e2.student_id AND l2.course_id = e2.course_id
+    JOIN courses c2 ON e2.course_id = c2.course_id
+    WHERE l2.student_id = 1
+);
+
+-- 6. Функции управления потоком (IF, CASE)
+
+-- 6.1. IF: статус оплаты занятия
+SELECT student_id, course_id, lesson_date,
+       IF(paid = 1, 'Оплачено', 'Не оплачено') AS payment_status
+FROM lessons;
+
+-- 6.2. CASE: категория оценки ДЗ
+SELECT student_id, course_id, lesson_date, hw_score,
+       CASE
+           WHEN hw_score IS NULL THEN 'Нет оценки'
+           WHEN hw_score >= 80 THEN 'Отлично'
+           WHEN hw_score >= 60 THEN 'Хорошо'
+           ELSE 'Нужно подтянуть'
+       END AS hw_level
+FROM lessons;
+
+-- 6.3. CASE: размер скидки текстом
+SELECT student_id, course_id, discount,
+       CASE
+           WHEN discount = 0 THEN 'Без скидки'
+           WHEN discount <= 10 THEN 'Небольшая скидка'
+           ELSE 'Большая скидка'
+       END AS discount_label
+FROM enrollments;
+
+-- 7. Представление (CREATE VIEW) и временное представление (WITH)
+
+-- 7.1. VIEW - «популярный запрос»: журнал с ФИО ученика и названием курса
+CREATE OR REPLACE VIEW v_lessons_full AS
+SELECT l.lesson_date,
+       s.student_name,
+       c.course_name,
+       l.topic,
+       l.attended,
+       l.hw_score,
+       l.paid
+FROM lessons l
+JOIN students s ON l.student_id = s.student_id
+JOIN courses  c ON l.course_id  = c.course_id;
+
+-- проверка
+SELECT * FROM v_lessons_full ORDER BY lesson_date;
+
+-- 7.2. WITH (CTE) - временное представление: долг по ученикам
+WITH debt AS (
+    SELECT s.student_name,
+           SUM(c.price * (1 - e.discount / 100)) AS total_debt
+    FROM lessons l
+    JOIN enrollments e ON l.student_id = e.student_id AND l.course_id = e.course_id
+    JOIN students s    ON e.student_id = s.student_id
+    JOIN courses c     ON e.course_id  = c.course_id
+    WHERE l.paid = 0
+    GROUP BY s.student_id, s.student_name
+)
+SELECT * FROM debt
+WHERE total_debt > 1000
+ORDER BY total_debt DESC;
+
+-- 8. EXPLAIN и индексы (CREATE INDEX)
+
+-- 8.1. Анализ запроса до индекса
+EXPLAIN
+SELECT *
+FROM lessons
+WHERE lesson_date = '2026-10-08';
+
+-- 8.2. Создаём индекс по дате 
+-- CREATE INDEX idx_lessons_date ON lessons (lesson_date);
+
+-- 8.3. Индекс по paid (частый фильтр «неоплаченные»)
+CREATE INDEX idx_lessons_paid ON lessons (paid);
+
+-- 8.4. Повторный EXPLAIN - видно, что используется индекс
+EXPLAIN
+SELECT *
+FROM lessons
+WHERE lesson_date = '2026-10-08';
+
+-- 9. Транзакция (START TRANSACTION): зачислить ученика на курс и сразу создать первое занятие. Если что-то падает - откат.
+START TRANSACTION;
+
+-- 1) зачисление
+INSERT INTO enrollments (student_id, course_id, teacher_id, discount)
+VALUES (5, 1, 2, 0);
+
+-- 2) первое занятие
+INSERT INTO lessons (student_id, course_id, lesson_date, topic, attended, hw_score, paid)
+VALUES (5, 1, '2026-11-01', 'Вводное занятие', 1, NULL, 0);
+
+-- если всё ок
+COMMIT;
+
+-- если ошибка - вместо COMMIT:
+-- ROLLBACK;
+
+-- 10. REPARE / EXECUTE / DEALLOCATE Запрос с параметром: занятия конкретного ученика.
+PREPARE stmt FROM
+'SELECT lesson_date, topic, hw_score
+ FROM lessons
+ WHERE student_id = ?
+ ORDER BY lesson_date';
+
+SET @sid = 2;
+EXECUTE stmt USING @sid;
+
+DEALLOCATE PREPARE stmt;
+
+
+
+-- Часть 3. Процедурные расширения SQL
+
+-- 1. Хранимые процедуры (PROCEDURE)
+
+-- 1.1. Описательная статистика по журналу (среднее, сумма, max, min)
+DROP PROCEDURE IF EXISTS p_lessons_stats;
+DELIMITER //
+CREATE PROCEDURE p_lessons_stats()
+BEGIN
+    SELECT COUNT(*)               AS cnt,
+           ROUND(AVG(hw_score),1) AS avg_score,
+           SUM(hw_score)          AS sum_score,
+           MAX(hw_score)          AS max_score,
+           MIN(hw_score)          AS min_score
+    FROM lessons;
+END //
+DELIMITER ;
+
+-- вызов
+CALL p_lessons_stats();
+
+-- 1.2. Статистика по конкретному курсу (входной параметр)
+DROP PROCEDURE IF EXISTS p_course_stats;
+DELIMITER //
+CREATE PROCEDURE p_course_stats(IN p_course_id INT)
+BEGIN
+    SELECT COUNT(*)               AS lessons_cnt,
+           ROUND(AVG(hw_score),1) AS avg_score,
+           SUM(hw_score)          AS sum_score,
+           MAX(hw_score)          AS max_score,
+           MIN(hw_score)          AS min_score
+    FROM lessons
+    WHERE course_id = p_course_id;
+END //
+DELIMITER ;
+
+CALL p_course_stats(2);
+
+-- 1.3. Процедура, которая пишет строку с текущей датой в новую таблицу
+-- Сначала - новая таблица для журнала вызовов:
+CREATE TABLE IF NOT EXISTS stats_log (
+    log_id     INT NOT NULL AUTO_INCREMENT,
+    log_date   DATETIME NOT NULL,
+    note       VARCHAR(100) NOT NULL,
+    PRIMARY KEY (log_id)
+) ENGINE = InnoDB;
+-- Процедура: считает статистику и пишет запись с NOW().
+DROP PROCEDURE IF EXISTS p_log_stats;
+DELIMITER //
+CREATE PROCEDURE p_log_stats()
+BEGIN
+    DECLARE v_avg DECIMAL(6,1);
+
+    SELECT ROUND(AVG(hw_score),1) INTO v_avg FROM lessons;
+
+    INSERT INTO stats_log (log_date, note)
+    VALUES (NOW(), CONCAT('Средний балл ДЗ: ', IFNULL(v_avg, 0)));
+END //
+DELIMITER ;
+
+CALL p_log_stats();
+SELECT * FROM stats_log;
+
+-- 2. Функции (FUNCTION)
+
+-- 2.1. Функция: количество позиций по условию по столбцу paid (сколько неоплаченных/оплаченных)
+DROP FUNCTION IF EXISTS f_count_by_paid;
+DELIMITER //
+CREATE FUNCTION f_count_by_paid(p_paid BOOLEAN)
+RETURNS INT
+DETERMINISTIC
+BEGIN
+    DECLARE v_cnt INT;
+
+    SELECT COUNT(*) INTO v_cnt
+    FROM lessons
+    WHERE paid = p_paid;
+
+    RETURN v_cnt;
+END //
+DELIMITER ;
+
+-- вызов
+SELECT f_count_by_paid(0) AS unpaid_cnt,
+       f_count_by_paid(1) AS paid_cnt;
+
+-- 2.2. Функция: количество занятий ученика (по любому student_id)
+DROP FUNCTION IF EXISTS f_student_lessons_cnt;
+DELIMITER //
+CREATE FUNCTION f_student_lessons_cnt(p_student_id INT)
+RETURNS INT
+DETERMINISTIC
+BEGIN
+    DECLARE v_cnt INT;
+
+    SELECT COUNT(*) INTO v_cnt
+    FROM lessons
+    WHERE student_id = p_student_id;
+
+    RETURN v_cnt;
+END //
+DELIMITER ;
+
+SELECT f_student_lessons_cnt(2) AS lessons_of_student_2;
+
+-- 2.3. Функция: сумма долга ученика (простая, для наглядности)
+DROP FUNCTION IF EXISTS f_student_debt;
+DELIMITER //
+CREATE FUNCTION f_student_debt(p_student_id INT)
+RETURNS DECIMAL(10,2)
+DETERMINISTIC
+BEGIN
+    DECLARE v_debt DECIMAL(10,2);
+
+    SELECT IFNULL(SUM(c.price * (1 - e.discount / 100)), 0) INTO v_debt
+    FROM lessons l
+    JOIN enrollments e ON l.student_id = e.student_id AND l.course_id = e.course_id
+    JOIN courses c     ON e.course_id = c.course_id
+    WHERE l.paid = 0 AND l.student_id = p_student_id;
+
+    RETURN v_debt;
+END //
+DELIMITER ;
+
+SELECT student_id, student_name, f_student_debt(student_id) AS debt
+FROM students;
+
+-- 3. Триггеры (TRIGGER)
+-- 3.1 Создаем таблицу для логов триггеров
+CREATE TABLE IF NOT EXISTS
+enrollment_logs (
+    log_id INT NOT NULL AUTO_INCREMENT,
+    course_id INT NOT NULL,
+    action_type VARCHAR(20) NOT NULL,
+    log_date DATETIME NOT NULL,
+    PRIMARY KEY (log_id)
+) ENGINE = InnoDB;
