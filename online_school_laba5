@@ -510,17 +510,19 @@ BEGIN
 END //
 DELIMITER ;
 
+-- вызов
 CALL p_course_stats(2);
 
 -- 1.3. Процедура, которая пишет строку с текущей датой в новую таблицу
--- Сначала - новая таблица для журнала вызовов:
+-- Сначала новая таблица для журнала вызовов:
 CREATE TABLE IF NOT EXISTS stats_log (
     log_id     INT NOT NULL AUTO_INCREMENT,
     log_date   DATETIME NOT NULL,
     note       VARCHAR(100) NOT NULL,
     PRIMARY KEY (log_id)
 ) ENGINE = InnoDB;
--- Процедура: считает статистику и пишет запись с NOW().
+
+-- Процедура: считает статистику и пишет запись с NOW() 
 DROP PROCEDURE IF EXISTS p_log_stats;
 DELIMITER //
 CREATE PROCEDURE p_log_stats()
@@ -534,17 +536,19 @@ BEGIN
 END //
 DELIMITER ;
 
+-- вызов
 CALL p_log_stats();
 SELECT * FROM stats_log;
 
+
 -- 2. Функции (FUNCTION)
 
--- 2.1. Функция: количество позиций по условию по столбцу paid (сколько неоплаченных/оплаченных)
+-- 2.1. Функция: количество позиций по условию по столбцу paid
 DROP FUNCTION IF EXISTS f_count_by_paid;
 DELIMITER //
 CREATE FUNCTION f_count_by_paid(p_paid BOOLEAN)
 RETURNS INT
-DETERMINISTIC
+READS SQL DATA -- Указываем, что функция читает данные, а не просто вычисляет
 BEGIN
     DECLARE v_cnt INT;
 
@@ -560,12 +564,12 @@ DELIMITER ;
 SELECT f_count_by_paid(0) AS unpaid_cnt,
        f_count_by_paid(1) AS paid_cnt;
 
--- 2.2. Функция: количество занятий ученика (по любому student_id)
+-- 2.2. Функция: количество занятий ученика
 DROP FUNCTION IF EXISTS f_student_lessons_cnt;
 DELIMITER //
 CREATE FUNCTION f_student_lessons_cnt(p_student_id INT)
 RETURNS INT
-DETERMINISTIC
+READS SQL DATA
 BEGIN
     DECLARE v_cnt INT;
 
@@ -577,14 +581,15 @@ BEGIN
 END //
 DELIMITER ;
 
+-- вызов
 SELECT f_student_lessons_cnt(2) AS lessons_of_student_2;
 
--- 2.3. Функция: сумма долга ученика (простая, для наглядности)
+-- 2.3. Функция: сумма долга ученика
 DROP FUNCTION IF EXISTS f_student_debt;
 DELIMITER //
 CREATE FUNCTION f_student_debt(p_student_id INT)
 RETURNS DECIMAL(10,2)
-DETERMINISTIC
+READS SQL DATA
 BEGIN
     DECLARE v_debt DECIMAL(10,2);
 
@@ -598,16 +603,231 @@ BEGIN
 END //
 DELIMITER ;
 
+-- вызов
 SELECT student_id, student_name, f_student_debt(student_id) AS debt
 FROM students;
 
+
 -- 3. Триггеры (TRIGGER)
+
 -- 3.1 Создаем таблицу для логов триггеров
-CREATE TABLE IF NOT EXISTS
-enrollment_logs (
+CREATE TABLE IF NOT EXISTS enrollment_logs (
     log_id INT NOT NULL AUTO_INCREMENT,
     course_id INT NOT NULL,
     action_type VARCHAR(20) NOT NULL,
     log_date DATETIME NOT NULL,
     PRIMARY KEY (log_id)
 ) ENGINE = InnoDB;
+
+-- 3.2 Создаем триггер на ДОБАВЛЕНИЕ (INSERT)
+DROP TRIGGER IF EXISTS trg_enrollment_add;
+DELIMITER //
+CREATE TRIGGER trg_enrollment_add
+AFTER INSERT ON enrollments
+FOR EACH ROW
+BEGIN
+    INSERT INTO enrollment_logs (course_id, action_type, log_date)
+    VALUES (NEW.course_id, 'Ученик добавлен', NOW());
+END //
+DELIMITER ;
+
+-- 3.3 Создаем триггер на УДАЛЕНИЕ (DELETE)
+DROP TRIGGER IF EXISTS trg_enrollment_delete;
+DELIMITER //
+CREATE TRIGGER trg_enrollment_delete
+AFTER DELETE ON enrollments
+FOR EACH ROW
+BEGIN
+    INSERT INTO enrollment_logs (course_id, action_type, log_date)
+    VALUES (OLD.course_id, 'Ученик удален', NOW());
+END //
+DELIMITER ;
+
+-- 3.4 Проверяем, как это работает
+-- Очищаем логи для чистоты теста
+TRUNCATE TABLE enrollment_logs; 
+
+-- 1. Добавляем запись (сработает первый триггер):
+INSERT INTO enrollments (student_id, course_id, teacher_id, discount)
+VALUES (5, 3, 2, 0);
+
+-- 2. Удаляем эту же запись (сработает второй триггер):
+DELETE FROM enrollments 
+WHERE student_id = 5 AND course_id = 3;
+
+-- 3. Проверяем логи:
+SELECT * FROM enrollment_logs;
+
+
+-- 4. Курсоры (DECLARE … CURSOR)
+
+-- 4.1 Создаем таблицу для резервной копии
+CREATE TABLE IF NOT EXISTS students_backup (
+    backup_id INT NOT NULL AUTO_INCREMENT,
+    student_id INT NOT NULL,
+    student_name VARCHAR(100) NOT NULL,
+    grade INT NOT NULL,
+    backup_date DATETIME NOT NULL,
+    PRIMARY KEY (backup_id)
+) ENGINE = InnoDB;
+
+-- 4.2 Создаем процедуру с курсором
+DROP PROCEDURE IF EXISTS p_backup_students;
+DELIMITER //
+CREATE PROCEDURE p_backup_students()
+BEGIN
+    -- 1. Объявляем переменные
+    DECLARE v_id INT;
+    DECLARE v_name VARCHAR(100);
+    DECLARE v_grade INT;
+    
+    -- 2. Переменная-флаг окончания строк
+    DECLARE done INT DEFAULT FALSE;
+    
+    -- 3. ОБЪЯВЛЯЕМ КУРСОР
+    DECLARE cur CURSOR FOR 
+        SELECT student_id, student_name, grade FROM students;
+        
+    -- 4. Обработчик "нет больше строк"
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = TRUE;
+    
+    -- 5. Открываем курсор
+    OPEN cur;
+    
+    -- 6. Цикл перебора
+    read_loop: LOOP
+        -- Берем строку
+        FETCH cur INTO v_id, v_name, v_grade;
+        
+        -- Если строки закончились, выходим
+        IF done THEN
+            LEAVE read_loop;
+        END IF;
+        
+        -- Вставляем данные в бэкап
+        INSERT INTO students_backup (student_id, student_name, grade, backup_date)
+        VALUES (v_id, v_name, v_grade, NOW());
+        
+    END LOOP;
+    
+    -- 7. Закрываем курсор
+    CLOSE cur;
+END //
+DELIMITER ;
+
+-- 4.3 Проверяем работу
+TRUNCATE TABLE students_backup;
+CALL p_backup_students();
+SELECT * FROM students_backup;
+
+
+
+
+4 ЧАСТЬ
+-- 1. Создаем таблицу для загрузки
+CREATE TABLE IF NOT EXISTS raw_lessons_data (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_name VARCHAR(100),
+    course_name VARCHAR(100),
+    lesson_date_str VARCHAR(50),
+    hw_score VARCHAR(20),
+    price_str VARCHAR(20)
+) ENGINE = InnoDB;
+
+-- 2. Загружаем файл (укажите путь, куда вы его скопировали!)
+LOAD DATA INFILE 'C:/Users/I/Desktop/xxampp/mysql/data/dataset_lessons.csv' 
+INTO TABLE raw_lessons_data 
+FIELDS TERMINATED BY ',' 
+LINES TERMINATED BY '\r\n' 
+IGNORE 1 ROWS
+(student_name, course_name, lesson_date_str, hw_score, price_str);
+
+-- 3. Проверяем
+SELECT * FROM raw_lessons_data;
+
+-- Ошибка 1: Пропуски (пустой балл)
+SELECT * FROM raw_lessons_data WHERE hw_score IS NULL OR hw_score = '';
+
+-- Ошибка 2: Дубликаты (Иванова Анна от 08.10)
+SELECT student_name, course_name, lesson_date_str, COUNT(*) as cnt
+FROM raw_lessons_data 
+GROUP BY student_name, course_name, lesson_date_str 
+HAVING COUNT(*) > 1;
+
+-- Ошибка 3: Выбросы (балл 150, цена -500)
+SELECT * FROM raw_lessons_data 
+WHERE CONVERT(hw_score, SIGNED) > 100 OR CONVERT(price_str, SIGNED) < 0;
+
+-- Ошибка 4: Ошибки в справочниках (Математика и ОГЭ. Математика)
+SELECT DISTINCT course_name FROM raw_lessons_data;
+
+
+-- Создаем чистую таблицу
+CREATE TABLE IF NOT EXISTS clean_lessons_data (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_name VARCHAR(100),
+    course_name VARCHAR(100),
+    lesson_date DATE,
+    hw_score INT,
+    price DECIMAL(10,2)
+) ENGINE = InnoDB;
+
+-- Переливаем данные, исправляя ошибки
+INSERT INTO clean_lessons_data (student_name, course_name, lesson_date, hw_score, price)
+SELECT 
+    student_name,
+    CASE 
+        WHEN course_name LIKE '%Математика%' THEN 'Математика'
+        WHEN course_name LIKE '%Русский%' THEN 'Русский язык'
+        ELSE course_name 
+    END,
+    STR_TO_DATE(lesson_date_str, '%Y-%m-%d'),
+    COALESCE(CONVERT(hw_score, SIGNED), 0),
+    CONVERT(price_str, DECIMAL(10,2))
+FROM raw_lessons_data
+WHERE 
+    CONVERT(hw_score, SIGNED) BETWEEN 0 AND 100 
+    AND CONVERT(price_str, SIGNED) > 0
+GROUP BY 
+    student_name, 
+    lesson_date_str, 
+    hw_score, 
+    price_str,
+    CASE 
+        WHEN course_name LIKE '%Математика%' THEN 'Математика'
+        WHEN course_name LIKE '%Русский%' THEN 'Русский язык'
+        ELSE course_name 
+    END;
+
+-- Проверяем
+SELECT * FROM clean_lessons_data;
+
+
+-- 1. Статистика (Среднее, Отклонение, Мода)
+SELECT 
+    ROUND(AVG(hw_score), 2) AS average_score,
+    ROUND(STDDEV(hw_score), 2) AS std_dev,
+    (SELECT hw_score FROM clean_lessons_data GROUP BY hw_score ORDER BY COUNT(*) DESC LIMIT 1) AS mode_score
+FROM clean_lessons_data;
+
+-- 2. Ранжирование (DENSE_RANK) и Группы (NTILE)
+SELECT 
+    student_name, 
+    hw_score,
+    DENSE_RANK() OVER (ORDER BY hw_score DESC) AS rank_position,
+    NTILE(3) OVER (ORDER BY hw_score DESC) AS group_tier
+FROM clean_lessons_data;
+
+-- 3. Смещение (LAG) и Скользящее среднее (ROWS-фрейм)
+SELECT 
+    student_name, 
+    lesson_date,
+    hw_score AS current_score,
+    LAG(hw_score) OVER (PARTITION BY student_name ORDER BY lesson_date) AS prev_score,
+    ROUND(AVG(hw_score) OVER (
+        PARTITION BY student_name 
+        ORDER BY lesson_date 
+        ROWS BETWEEN 1 PRECEDING AND CURRENT ROW
+    ), 1) AS moving_avg
+FROM clean_lessons_data
+ORDER BY student_name, lesson_date;
